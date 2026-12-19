@@ -15,6 +15,7 @@
 
 ## Architecture to preserve
 - Player state lives in `PerkProfile`; perk logic lives in shared singleton `Perk` implementations.
+- Only `PerkProfile.activate/deactivate` start or stop a player's equipped perks (`PerkManager.refreshActivation` picks based on the world). Equip/unequip toggle perk logic only while the profile is active, so every `onEnable` gets exactly one `onDisable`.
 - `PerkType` is data-only (id, display name, rarity, model data, requirements); load/save uses those ids directly.
 - New perks are registered explicitly in `PerkRegistry.init()` and should be created via `ItemService.createPerkItem(...)`.
 - Perk listeners/tasks are namespaced by perk id; `onEnable()` should subscribe with `.owner(uuid).namespace(perkId)` and `onDisable()` must clean up with `unregisterListener(uuid, perkId)` / `stopTask(uuid, perkId)` plus any potion effects or ability state.
@@ -41,7 +42,7 @@
 ## Verification workflow
 - Build from the repo root with `GITHUB_TOKEN=$(gh auth token) ./gradlew build` (includes Checkstyle and `validatePluginYml`).
 - The jar is produced as `build/libs/BGSPerks-<version>.jar`; the version comes from git tags only (no version in any file).
-- There are no committed `src/test` tests, so the practical smoke check is loading the jar on a server with BGSCore and confirming `/perks`, menu clicks, and world gating still work.
+- `src/test` covers `PerkProfile`, `PerkManager` load/save and `WorldRegistry` (MockBukkit + a fake `PerkRegistry`); still smoke-test the jar on a server with BGSCore for `/perks`, menu clicks, and world gating.
 
 ## Perk docs
 - `docs/perk-migration.md` explains how to translate legacy perks into the refactored model, one perk at a time.
