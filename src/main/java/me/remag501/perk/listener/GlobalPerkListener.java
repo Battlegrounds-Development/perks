@@ -97,8 +97,15 @@ public class GlobalPerkListener {
 
 //            String itemName = "§" + colorCode + "§l" + perkType.getDisplayName();
             String itemName = perkType.getDisplayName();
-            player.sendMessage(BGSColor.PREFIX_PERKS + "You have obtained " + ChatColor.GOLD + itemName);
-            profile.addOwnedPerk(perkType);
+            // Cards beyond the 3-copy cap used to vanish; scrap them for points like rolls do
+            boolean atMax = profile.getOwnedQuantity(perkType) >= 3;
+            int points = profile.grantPerk(perkType);
+            if (atMax) {
+                player.sendMessage(BGSColor.PREFIX_PERKS + "You already had 3 " + ChatColor.GOLD + itemName
+                        + ChatColor.GRAY + ". Auto-scrapped the card for " + points + " points.");
+            } else {
+                player.sendMessage(BGSColor.PREFIX_PERKS + "You have obtained " + ChatColor.GOLD + itemName);
+            }
         }
     }
 
@@ -112,16 +119,17 @@ public class GlobalPerkListener {
         PerkType droppedType = equippedList.get((int) (Math.random() * equippedList.size()));
         int stars = equippedPerks.get(droppedType);
 
+        // One card per copy in use (one per star), and the player loses exactly those copies.
+        // Dropping a card per star but removing a single copy duplicated perks.
+        int cards = droppedType.isStarPerk() ? stars : 1;
         ItemStack perkItem = itemService.getPerkCard(droppedType);
-        if (droppedType.isStarPerk()) {
-            for (int i = 0; i < stars; i++) {
-                event.getDrops().add(perkItem.clone());
-            }
-        } else {
-            event.getDrops().add(perkItem);
+        for (int i = 0; i < cards; i++) {
+            event.getDrops().add(perkItem.clone());
         }
 
-        profile.removeOwnedPerk(droppedType);
+        for (int i = 0; i < cards; i++) {
+            profile.removeOwnedPerk(droppedType);
+        }
         String starInfo = droppedType.isStarPerk() ? " §e" + "★".repeat(stars) : "";
         player.sendMessage(BGSColor.PREFIX_PERKS + "You have lost the perk " + perkItem.getItemMeta().getDisplayName() + starInfo);
     }

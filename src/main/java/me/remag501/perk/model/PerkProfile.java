@@ -307,6 +307,22 @@ public class PerkProfile {
         return pointsGained;
     }
 
+    /**
+     * Give the player one copy of a perk. If they already own the maximum, the new copy is
+     * converted straight into scrap points instead; the copies they own (and their equipped
+     * stars) are left alone.
+     *
+     * @return the points gained, or 0 if the copy was added
+     */
+    public int grantPerk(PerkType type) {
+        if (addOwnedPerk(type)) {
+            return 0;
+        }
+        int pointsGained = calculateScrapValue(type);
+        addPerkPoints(pointsGained);
+        return pointsGained;
+    }
+
     private int calculateScrapValue(PerkType type) {
         int rarity = type.getRarity();
         switch (rarity) {
