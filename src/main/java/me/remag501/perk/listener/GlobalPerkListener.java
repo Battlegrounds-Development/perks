@@ -11,10 +11,12 @@ import me.remag501.perk.service.ItemService;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.player.*;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.inventory.meta.ItemMeta;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,40 +41,35 @@ public class GlobalPerkListener {
 
         // 2. World Movement & Respawn
         eventService.subscribe(PlayerChangedWorldEvent.class).handler(this::handleWorldChange);
-        eventService.subscribe(PlayerRespawnEvent.class).handler(e -> checkAllowedWorld(e.getPlayer()));
+        eventService.subscribe(PlayerRespawnEvent.class).handler(e -> perkManager.refreshActivation(e.getPlayer()));
 
         // 3. Combat & Death
         eventService.subscribe(PlayerDeathEvent.class).handler(this::handleDeath);
     }
 
     private void handleJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        perkManager.handlePlayerJoin(player);
-        checkAllowedWorld(player);
+        perkManager.handlePlayerJoin(event.getPlayer());
     }
 
     private void handleQuit(PlayerQuitEvent event) {
-        Player player = event.getPlayer();
-        disablePlayerPerks(player);
-        perkManager.handlePlayerQuit(player);
+        perkManager.handlePlayerQuit(event.getPlayer());
     }
 
     private void handleWorldChange(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
-        checkAllowedWorld(player);
+        perkManager.refreshActivation(player);
 
-        String worldName = player.getWorld().getName().toLowerCase();
-        if (worldRegistry.DISABLED_WORLDS.contains(worldName) || worldName.startsWith(worldRegistry.BUNKER_PREFIX)) {
+        if (!worldRegistry.isPerkEnabled(player.getWorld())) {
             handlePerkExtraction(player);
         }
     }
 
     private void handleDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
-        disablePlayerPerks(player);
+        // Perks stay stopped until the player respawns
+        perkManager.getProfile(player.getUniqueId()).deactivate(player);
 
-        String worldName = player.getWorld().getName();
-        if (!worldRegistry.DROP_WORLDS.contains(worldName) || worldRegistry.DISABLED_WORLDS.contains(worldName)) {
+        if (!worldRegistry.isDropEnabled(player.getWorld())) {
             return;
         }
 
@@ -124,28 +121,5 @@ public class GlobalPerkListener {
         profile.removeOwnedPerk(droppedType);
         String starInfo = droppedType.isStarPerk() ? " §e" + "★".repeat(stars) : "";
         player.sendMessage(BGSColor.PREFIX_PERKS + "You have lost the perk " + perkItem.getItemMeta().getDisplayName() + starInfo);
-    }
-
-    private void checkAllowedWorld(Player player) {
-        String name = player.getWorld().getName().toLowerCase();
-        if (worldRegistry.DISABLED_WORLDS.contains(name) || name.startsWith(worldRegistry.BUNKER_PREFIX)) {
-            disablePlayerPerks(player);
-        } else {
-            enablePlayerPerks(player);
-        }
-    }
-
-    private void disablePlayerPerks(Player player) {
-        PerkProfile profile = perkManager.getProfile(player.getUniqueId());
-        profile.getEquippedPerks().forEach((type, stars) -> {
-            perkRegistry.getPerk(type).onDisable(player);
-        });
-    }
-
-    private void enablePlayerPerks(Player player) {
-        PerkProfile profile = perkManager.getProfile(player.getUniqueId());
-        profile.getEquippedPerks().forEach((type, stars) -> {
-            perkRegistry.getPerk(type).onEnable(player, stars);
-        });
     }
 }

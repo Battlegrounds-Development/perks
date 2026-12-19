@@ -4,10 +4,20 @@ import me.remag501.perk.model.PerkProfile;
 import me.remag501.perk.perk.PerkType;
 import me.remag501.perk.registry.PerkRegistry;
 import me.remag501.perk.registry.WorldRegistry;
+import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.logging.Logger;
 
 /**
@@ -17,6 +27,9 @@ import java.util.logging.Logger;
 public class PerkManager {
 
     private final Map<UUID, PerkProfile> profiles;
+    // Players whose data was read from perks.yml. Only these are ever written back, so a
+    // profile created for someone who is offline (e.g. by a delayed task) cannot wipe their data.
+    private final Set<UUID> loadedPlayers;
     private final Logger logger; // Used for .logger
     private final ConfigManager perkConfigManager;
     private final PerkRegistry perkRegistry;
@@ -28,6 +41,7 @@ public class PerkManager {
         this.worldRegistry = worldRegistry;
         this.perkConfigManager = perkConfigManager;
         this.profiles = new HashMap<>();
+        this.loadedPlayers = new HashSet<>();
     }
 
     /**
@@ -35,7 +49,7 @@ public class PerkManager {
      */
     public PerkProfile getProfile(UUID playerUUID) {
         // k represents the playerUUID being passed into the map
-        return profiles.computeIfAbsent(playerUUID, k -> new PerkProfile(this.perkRegistry, this.worldRegistry, k));
+        return profiles.computeIfAbsent(playerUUID, k -> new PerkProfile(this.perkRegistry, k));
     }
 
     /**
@@ -43,6 +57,7 @@ public class PerkManager {
      */
     public void removeProfile(UUID playerUUID) {
         profiles.remove(playerUUID);
+        loadedPlayers.remove(playerUUID);
     }
 
     /**
@@ -53,10 +68,17 @@ public class PerkManager {
     }
 
     /**
-     * Load a player's perks from config.
+     * Load a player's perks from config into a fresh profile.
+     * The equipped perks are not started; call {@link #refreshActivation(Player)} for that.
      */
     public void loadPerks(Player player) {
         UUID playerUUID = player.getUniqueId();
+
+        // Replace any profile left over in memory so loading twice can't double points or perks
+        PerkProfile previous = profiles.remove(playerUUID);
+        if (previous != null) {
+            previous.deactivate(player);
+        }
         PerkProfile profile = getProfile(playerUUID);
 
         String playerID = playerUUID.toString();
@@ -86,8 +108,8 @@ public class PerkManager {
             }
         }
 
-        // Load equipped perks (with star counting)
-        Map<PerkType, Integer> starCounts = new HashMap<>();
+        // Load equipped perks (with star counting), keeping the saved order
+        Map<PerkType, Integer> starCounts = new LinkedHashMap<>();
         for (String perkId : equippedList) {
             try {
                 PerkType type = PerkType.valueOf(perkId);
@@ -97,20 +119,45 @@ public class PerkManager {
             }
         }
 
-        // Equip perks with correct star counts
-        for (Map.Entry<PerkType, Integer> entry : starCounts.entrySet()) {
-            PerkType type = entry.getKey();
-            int stars = entry.getValue();
+        // Equip perks with correct star counts. A perk whose requirement (e.g. Pack Master)
+        // is saved after it would fail on the first try, so keep passing until nothing changes.
+        Map<PerkType, Integer> pending = new EnumMap<>(PerkType.class);
+        pending.putAll(starCounts);
+        boolean progress = true;
+        while (!pending.isEmpty() && progress) {
+            progress = false;
+            for (PerkType type : new ArrayList<>(pending.keySet())) {
+                if (!profile.equipPerk(type, player)) {
+                    continue;
+                }
+                int stars = pending.remove(type);
+                progress = true;
 
-            // Equip the perk
-            profile.equipPerk(type, player);
-
-            // If it's a star perk, equip additional times for stars
-            if (type.isStarPerk() && stars > 1) {
-                for (int i = 1; i < stars && i < 3; i++) {
-                    profile.equipPerk(type, player);
+                // If it's a star perk, equip additional times for stars
+                if (type.isStarPerk()) {
+                    for (int i = 1; i < stars && i < 3; i++) {
+                        profile.equipPerk(type, player);
+                    }
                 }
             }
+        }
+        for (PerkType type : pending.keySet()) {
+            logger.warning("Could not re-equip " + type.getId() + " for player " + playerUUID
+                    + " (requirements or ownership no longer met)");
+        }
+
+        loadedPlayers.add(playerUUID);
+    }
+
+    /**
+     * Start or stop the player's equipped perks depending on the world they are in.
+     */
+    public void refreshActivation(Player player) {
+        PerkProfile profile = getProfile(player.getUniqueId());
+        if (worldRegistry.isPerkEnabled(player.getWorld())) {
+            profile.activate(player);
+        } else {
+            profile.deactivate(player);
         }
     }
 
@@ -123,8 +170,10 @@ public class PerkManager {
 
         for (Map.Entry<UUID, PerkProfile> entry : profiles.entrySet()) {
             UUID playerUUID = entry.getKey();
-            PerkProfile profile = entry.getValue();
-            saveProfileToConfig(config, playerUUID, profile);
+            if (!loadedPlayers.contains(playerUUID)) {
+                continue;
+            }
+            saveProfileToConfig(config, playerUUID, entry.getValue());
         }
 
         perkConfigManager.save();
@@ -135,7 +184,7 @@ public class PerkManager {
      */
     public void savePlayerPerks(UUID playerUUID) {
         PerkProfile profile = profiles.get(playerUUID);
-        if (profile == null) {
+        if (profile == null || !loadedPlayers.contains(playerUUID)) {
             return;
         }
 
@@ -190,10 +239,11 @@ public class PerkManager {
     }
 
     /**
-     * Handle player joining - load their perks.
+     * Handle player joining - load their perks and start them if the world allows it.
      */
     public void handlePlayerJoin(Player player) {
         loadPerks(player);
+        refreshActivation(player);
     }
 
     /**
@@ -204,8 +254,8 @@ public class PerkManager {
         PerkProfile profile = profiles.get(playerUUID);
 
         if (profile != null) {
-            // Disable all equipped perks
-            profile.clearEquippedPerks(player);
+            // Stop all equipped perks (they stay equipped and are saved)
+            profile.deactivate(player);
 
             // Save the profile
             savePlayerPerks(playerUUID);
@@ -213,6 +263,20 @@ public class PerkManager {
             // Remove from memory
             removeProfile(playerUUID);
         }
+    }
+
+    /**
+     * Stop every online player's perks and save all data. Called from the plugin's onDisable,
+     * so listeners, tasks and potion effects owned by BGSCore don't outlive this plugin.
+     */
+    public void shutdown() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            PerkProfile profile = profiles.get(player.getUniqueId());
+            if (profile != null) {
+                profile.deactivate(player);
+            }
+        }
+        saveAllPerks();
     }
 
     /**

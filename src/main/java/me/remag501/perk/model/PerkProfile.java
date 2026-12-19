@@ -3,16 +3,27 @@ package me.remag501.perk.model;
 import me.remag501.perk.perk.Perk;
 import me.remag501.perk.perk.PerkType;
 import me.remag501.perk.registry.PerkRegistry;
-import me.remag501.perk.registry.WorldRegistry;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 
 /**
  * Simplified PerkProfile - no PerkInstance dependency.
  * Stars are stored here, cooldowns are in each Perk.
+ *
+ * <p>Whether the equipped perks are currently <em>running</em> (their {@code onEnable}
+ * has been called) is tracked by {@link #isPerksActive()}. Only {@link #activate(Player)}
+ * and {@link #deactivate(Player)} flip that state; equip/unequip changes only toggle perk
+ * logic while the profile is active. This keeps every {@code onEnable} paired with exactly
+ * one {@code onDisable}.
  */
 public class PerkProfile {
 
@@ -21,13 +32,12 @@ public class PerkProfile {
     private final Map<PerkType, Integer> equippedPerks; // PerkType -> stars (1-3)
     private int perkPoints;
     private PerkType pendingScrap;
+    private boolean perksActive;
 
     private final PerkRegistry perkRegistry;
-    private final WorldRegistry worldRegistry;
 
-    public PerkProfile(PerkRegistry perkRegistry, WorldRegistry worldRegistry, UUID playerUUID) {
+    public PerkProfile(PerkRegistry perkRegistry, UUID playerUUID) {
         this.perkRegistry = perkRegistry;
-        this.worldRegistry = worldRegistry;
         this.playerUUID = playerUUID;
         this.ownedPerks = new HashMap<>();
         this.equippedPerks = new HashMap<>();
@@ -63,23 +73,27 @@ public class PerkProfile {
             equippedPerks.remove(type);
 
             // Only disable logic if they were actually using it
-            if (equipped && isPerkWorld(player)) {
+            if (equipped && isRunning(player)) {
                 perkRegistry.getPerk(type).onDisable(player);
+            }
+            if (equipped) {
+                removeDependentPerks(player);
             }
         } else {
-            ownedPerks.put(type, currentQuantity - 1);
+            int newQuantity = currentQuantity - 1;
+            ownedPerks.put(type, newQuantity);
 
-            // Downgrade stars only if equipped
-            if (type.isStarPerk() && equipped) {
-                int currentStars = equippedPerks.get(type);
-                equippedPerks.put(type, currentStars - 1);
-            }
+            // Stars can never exceed the number of copies owned; only downgrade when they would
+            int currentStars = equippedPerks.getOrDefault(type, 0);
+            if (type.isStarPerk() && currentStars > newQuantity) {
+                equippedPerks.put(type, newQuantity);
 
-            // Only toggle gameplay logic if equipped AND in a perk world
-            if (equipped && isPerkWorld(player)) {
-                perkRegistry.getPerk(type).onDisable(player);
-                // Re-enable with the new (lower) star count
-                perkRegistry.getPerk(type).onEnable(player, equippedPerks.get(type));
+                // Only toggle gameplay logic while the perks are running
+                if (isRunning(player)) {
+                    perkRegistry.getPerk(type).onDisable(player);
+                    // Re-enable with the new (lower) star count
+                    perkRegistry.getPerk(type).onEnable(player, newQuantity);
+                }
             }
         }
         return true;
@@ -142,7 +156,7 @@ public class PerkProfile {
             // Re-enable with new star count
             Perk perk = perkRegistry.getPerk(type);
 
-            if (isPerkWorld(player)) {
+            if (isRunning(player)) {
                 perk.onDisable(player);
                 perk.onEnable(player, newStars);
             }
@@ -159,7 +173,7 @@ public class PerkProfile {
         equippedPerks.put(type, 1); // Start with 1 star
         Perk perk = perkRegistry.getPerk(type);
 
-        if (isPerkWorld(player)) {
+        if (isRunning(player)) {
             perk.onEnable(player, 1);
         }
 
@@ -180,8 +194,7 @@ public class PerkProfile {
             // Re-enable with new star count
             Perk perk = perkRegistry.getPerk(type);
 
-
-            if (isPerkWorld(player)) {
+            if (isRunning(player)) {
                 perk.onDisable(player);
                 perk.onEnable(player, newStars);
             }
@@ -192,23 +205,18 @@ public class PerkProfile {
         equippedPerks.remove(type);
         Perk perk = perkRegistry.getPerk(type);
 
-        if (isPerkWorld(player)) {
+        if (isRunning(player)) {
             perk.onDisable(player);
         }
 
         // Check for dependent perks and remove them
-        removeDependentPerks(type, player);
+        removeDependentPerks(player);
 
         return true;
     }
 
     public boolean isActive(PerkType type) {
-        Player player = Bukkit.getPlayer(playerUUID);
-        if (!isPerkWorld(player)) {
-            return false;
-        }
-
-        return isEquipped(type);
+        return perksActive && isEquipped(type);
     }
 
     public boolean isEquipped(PerkType type) {
@@ -253,27 +261,24 @@ public class PerkProfile {
         return true;
     }
 
-    private void removeDependentPerks(PerkType removedType, Player player) {
-        List<PerkType> toRemove = new ArrayList<>();
-
-        for (PerkType equipped : equippedPerks.keySet()) {
-            if (!hasRequirements(equipped)) {
-                toRemove.add(equipped);
-            }
-        }
-
-        for (PerkType type : toRemove) {
-            if (type.isStarPerk()) {
-                equippedPerks.put(type, 1); // Reset to 1 star
-            }
-            equippedPerks.remove(type);
-
-            Perk perk = perkRegistry.getPerk(type);
-
-            if (isPerkWorld(player)) {
-                perk.onDisable(player);
+    private void removeDependentPerks(Player player) {
+        // Removing a dependent can orphan another one, so repeat until stable
+        boolean removedAny = true;
+        while (removedAny) {
+            List<PerkType> toRemove = new ArrayList<>();
+            for (PerkType equipped : equippedPerks.keySet()) {
+                if (!hasRequirements(equipped)) {
+                    toRemove.add(equipped);
+                }
             }
 
+            for (PerkType type : toRemove) {
+                equippedPerks.remove(type);
+                if (isRunning(player)) {
+                    perkRegistry.getPerk(type).onDisable(player);
+                }
+            }
+            removedAny = !toRemove.isEmpty();
         }
     }
 
@@ -328,24 +333,45 @@ public class PerkProfile {
 
     // ==================== UTILITY ====================
 
-    public void clearEquippedPerks(Player player) {
-        for (PerkType type : equippedPerks.keySet()) {
-            Perk perk = perkRegistry.getPerk(type);
-
-            if (isPerkWorld(player)) {
-                perk.onDisable(player);
-            }
-        }
-        equippedPerks.clear();
+    /**
+     * Whether the equipped perks are currently running for this player.
+     */
+    public boolean isPerksActive() {
+        return perksActive;
     }
 
-    private boolean isPerkWorld(Player player) {
-        // If the player is null (offline), they aren't in ANY world,
-        // so the perk logic shouldn't run.
-        if (player == null) return false;
+    /**
+     * Start every equipped perk. Does nothing if they are already running, so it is
+     * safe to call on every join, respawn and world change.
+     */
+    public void activate(Player player) {
+        if (perksActive || player == null) {
+            return;
+        }
+        perksActive = true;
+        for (Map.Entry<PerkType, Integer> entry : new HashMap<>(equippedPerks).entrySet()) {
+            perkRegistry.getPerk(entry.getKey()).onEnable(player, entry.getValue());
+        }
+    }
 
-        String worldName = player.getWorld().getName();
-        return !worldRegistry.DISABLED_WORLDS.contains(worldName) && !worldName.startsWith(worldRegistry.BUNKER_PREFIX);
+    /**
+     * Stop every equipped perk without unequipping it. Does nothing if they are not running.
+     */
+    public void deactivate(Player player) {
+        if (!perksActive) {
+            return;
+        }
+        perksActive = false;
+        if (player == null) {
+            return;
+        }
+        for (PerkType type : new ArrayList<>(equippedPerks.keySet())) {
+            perkRegistry.getPerk(type).onDisable(player);
+        }
+    }
+
+    private boolean isRunning(Player player) {
+        return perksActive && player != null;
     }
 
 }

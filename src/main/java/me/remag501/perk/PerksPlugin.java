@@ -62,7 +62,7 @@ public class PerksPlugin extends JavaPlugin {
         ScrapMenu scrapMenu = new ScrapMenu();
 
         // 4. Register event listeners
-        new GlobalPerkListener(eventService, perkManager, perkRegistry, worldRegistry, itemService);;
+        new GlobalPerkListener(eventService, perkManager, perkRegistry, worldRegistry, itemService);
         new PerkMenuListener(eventService, perkManager, perkMenu, gambleMenu, itemService, scrapMenu);
         new GambleListener(eventService, gambleManager, perkMenu);
         new ScrapListener(eventService, perkManager, perkRegistry, perkMenu);
@@ -73,8 +73,8 @@ public class PerksPlugin extends JavaPlugin {
         this.getCommand("perks").setTabCompleter(new PerksCompleter(this));
         commandService.registerSubcommand("perk", perksCommand);
 
-        // Load perks for online players (in case of reload)
-        Bukkit.getOnlinePlayers().forEach(player -> perkManager.handlePlayerJoin(player));
+        // Load and start perks for online players (in case of reload)
+        Bukkit.getOnlinePlayers().forEach(perkManager::handlePlayerJoin);
 
         getLogger().info("Perks plugin enabled successfully!");
     }
@@ -83,9 +83,9 @@ public class PerksPlugin extends JavaPlugin {
     public void onDisable() {
         getLogger().info("Saving all player perk data...");
 
-        // Save all player data before shutdown
+        // Stop every running perk, then save all player data before shutdown
         if (perkManager != null) {
-            perkManager.saveAllPerks();
+            perkManager.shutdown();
         }
 
         getLogger().info("Perks plugin disabled!");
@@ -105,17 +105,11 @@ public class PerksPlugin extends JavaPlugin {
         List<String> dropWorlds = config.getStringList("drop-worlds");
         List<String> disabledWorlds = config.getStringList("disabled-worlds");
 
-        if (dropWorlds != null) {
-            worldRegistry.DROP_WORLDS.clear();
-            worldRegistry.DROP_WORLDS.addAll(dropWorlds);
-            getLogger().info("Loaded " + dropWorlds.size() + " drop worlds");
-        }
+        worldRegistry.setDropWorlds(dropWorlds);
+        getLogger().info("Loaded " + dropWorlds.size() + " drop worlds");
 
-        if (disabledWorlds != null) {
-            worldRegistry.DISABLED_WORLDS.clear();
-            worldRegistry.DISABLED_WORLDS.addAll(disabledWorlds);
-            getLogger().info("Loaded " + disabledWorlds.size() + " disabled worlds");
-        }
+        worldRegistry.setDisabledWorlds(disabledWorlds);
+        getLogger().info("Loaded " + disabledWorlds.size() + " disabled worlds");
 
         // Ensure perks.yml exists (will be created by ConfigUtil if needed)
         ConfigManager perkConfig = new ConfigManager(this, "perks.yml");
