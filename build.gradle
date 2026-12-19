@@ -1,0 +1,16 @@
+// Java 21, Paper 1.21.8 API, JUnit 5, JaCoCo, Checkstyle (config/checkstyle wins),
+// plugin.yml version expansion + validation: see build-logic docs/gradle-conventions.md
+plugins {
+    id "me.remag501.bgs.paper-plugin" version "2.1.0"
+}
+
+group = "me.remag501"
+
+base {
+    archivesName = "BGSPerks"
+}
+
+dependencies {
+    // Provided at runtime by the BGSCore plugin (plugin.yml depend: BGSCore).
+    compileOnly "me.remag501:core-api:1.0.0"
+}
