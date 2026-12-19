@@ -55,6 +55,7 @@ public class PerksPlugin extends JavaPlugin {
         ConfigManager configManager = new ConfigManager(this, "perks.yml"); // Access plugin's folder config
         perkManager = new PerkManager(getLogger(), perkRegistry, worldRegistry, configManager);
         perkRegistry.init(perkManager);
+        startAutoSave();
 
         GambleMenu gambleMenu = new GambleMenu(perkManager, itemService);
         GambleManager gambleManager = new GambleManager(this, perkManager, perkRegistry, gambleMenu);
@@ -89,6 +90,21 @@ public class PerksPlugin extends JavaPlugin {
         }
 
         getLogger().info("Perks plugin disabled!");
+    }
+
+    /**
+     * Periodically save every loaded profile, as configured by {@code settings.auto-save-interval}
+     * (minutes, 0 to disable). The snapshot is taken on the main thread and written in the
+     * background by {@link ConfigManager}. Bukkit cancels the task when the plugin disables.
+     */
+    private void startAutoSave() {
+        long minutes = getConfig().getLong("settings.auto-save-interval", 5);
+        if (minutes <= 0) {
+            return;
+        }
+        long ticks = minutes * 60 * 20;
+        Bukkit.getScheduler().runTaskTimer(this, perkManager::saveAllPerks, ticks, ticks);
+        getLogger().info("Auto-saving perk data every " + minutes + " minute(s)");
     }
 
     /**
