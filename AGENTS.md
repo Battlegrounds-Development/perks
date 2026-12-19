@@ -1,13 +1,13 @@
 # AGENTS.md
 
 ## Project snapshot
-- `perks` is a Java 21 / Maven Spigot plugin for MC Battlegrounds.
-- The plugin depends on `BGSCore` (`me.remag501.core:*`) and the Spigot 1.21.8 API.
+- `perks` is a Java 21 / Gradle Paper plugin for MC Battlegrounds.
+- The plugin depends on `BGSCore` (`me.remag501.core:*`) (compiled against `me.remag501:core-api`) and the Paper 1.21.8 API.
 - `PerksPlugin` is the bootstrap: it wires BGS services, config, registries, menus, listeners, and commands.
 - Core integration comes through `BGSApi.commands()`, `events()`, `tasks()`, `namespaces()`, and `ability()`; message prefixes should use `BGSColor.PREFIX_PERKS`.
 
 ## Read first
-- `pom.xml` for build output and dependency scope.
+- `build.gradle` for build output and dependencies (conventions come from `me.remag501.bgs.paper-plugin`, see build-logic `docs/gradle-conventions.md`).
 - `src/main/resources/plugin.yml`, `config.yml`, `perks.yml` for runtime contract and persisted data.
 - `src/main/java/me/remag501/perk/PerksPlugin.java` for startup/shutdown order.
 - `manager/PerkManager.java`, `model/PerkProfile.java`, `perk/PerkType.java`, `registry/PerkRegistry.java` for the state model.
@@ -39,8 +39,8 @@
 - Keep perk messages consistent with `BGSColor.PREFIX_PERKS`, `POSITIVE`, and `NEGATIVE` so UI text matches the rest of the BGS suite.
 
 ## Verification workflow
-- Build from the repo root with `mvn clean package`.
-- The shaded artifact is produced under `target/` (see the `BGSPerks-<version>.jar` output from the shade plugin).
+- Build from the repo root with `GITHUB_TOKEN=$(gh auth token) ./gradlew build` (includes Checkstyle and `validatePluginYml`).
+- The jar is produced as `build/libs/BGSPerks-<version>.jar`; the version comes from git tags only (no version in any file).
 - There are no committed `src/test` tests, so the practical smoke check is loading the jar on a server with BGSCore and confirming `/perks`, menu clicks, and world gating still work.
 
 ## Perk docs
