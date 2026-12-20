@@ -24,7 +24,7 @@
 - `PerkMenuListener`, `GambleListener`, and `ScrapListener` filter by those exact titles, so keep UI text and listener filters in sync.
 - `GlobalPerkListener` enforces world gating from `config.yml`; `WorldRegistry.BUNKER_PREFIX` blocks any world starting with `bunker`.
 - `perks.yml` stores each player as `<uuid>_owned` and `<uuid>_equipped`; the final owned entry is perk points.
-- The local `src/main/java/me/remag501/perk/service/NamespaceService.java` is commented out; the real namespace API comes from BGSCore and backs `ItemService` PDC tags for perk IDs and hidden rarity.
+- Namespace keys come from core-api's `me.remag501.core.api.namespace.NamespaceService` (`BGSApi.namespaces()`), which backs `ItemService` PDC tags for perk IDs and hidden rarity.
 - `PerkType.id` values are the serialized keys and stay upper-case in code; display names are user-facing and may be colorized in menus/cards.
 
 ## Command and permission notes

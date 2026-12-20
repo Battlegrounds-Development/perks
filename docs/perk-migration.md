@@ -20,7 +20,7 @@ Use this guide when converting a legacy perk in `src/main/java/me/remag501/perk/
    - `PerkProfile` for owned/equipped state and scrap logic
 
 ## Legacy-to-new mapping examples
-- `Berserker`, `Jumper`, `LowMaintenance`, `TheWorldPerk`: old direct event handlers and scheduler code should become BGS subscriptions/tasks.
+- `Berserker`, `Jumper`, `LowMaintenance`: old direct event handlers and scheduler code should become BGS subscriptions/tasks.
 - `Bloodied`: use per-player state only for live runtime data; cleanup must remove listeners, tasks, and effects.
 - `Flash`: use a task for repeated weakness application and reset the speed effect on disable.
 - `Kangaroo`: use `AbilityService` for the XP-bar charge and namespaced event subscriptions for movement/fall logic.
