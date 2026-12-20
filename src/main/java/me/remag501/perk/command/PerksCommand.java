@@ -15,6 +15,8 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
+import java.util.Locale;
+
 public class PerksCommand implements CommandExecutor {
 
     private final Plugin plugin;
@@ -40,6 +42,7 @@ public class PerksCommand implements CommandExecutor {
 
         if (!sender.hasPermission("perks.admin")) {
             // All admin commands after this
+            sender.sendMessage(BGSColor.PREFIX_PERKS + "You don't have permission to use this command.");
             return true;
         }
 
@@ -51,7 +54,11 @@ public class PerksCommand implements CommandExecutor {
                 if (args.length == 1) {
                     printPerks(sender);
                 } else if (args.length == 2) {
-                    addPerk((Player) sender, args[1]);
+                    if (sender instanceof Player player) {
+                        addPerk(player, args[1]);
+                    } else {
+                        sender.sendMessage(BGSColor.PREFIX_PERKS + "Usage: /perks add <player> <perk>");
+                    }
                 } else if (args.length == 3) {
                     addPerk(sender, args[1], args[2]);
                 } else {
@@ -61,21 +68,23 @@ public class PerksCommand implements CommandExecutor {
             case "addpoints":
                 if (args.length == 1) {
                     sender.sendMessage(BGSColor.PREFIX_PERKS + "Usage: /perks addpoints <player> <points>");
-                } else if (args.length == 2 && isNumeric(args[1])) {
-                    addPerkPoints(sender.getName(), Integer.parseInt(args[1]));
-                } else if (args.length == 3 && isNumeric(args[2])) {
-                    addPerkPoints(args[1], Integer.parseInt(args[2]));
+                } else if (args.length == 2 && parsePoints(args[1]) != null) {
+                    addPerkPoints(sender, sender.getName(), parsePoints(args[1]));
+                } else if (args.length == 3 && parsePoints(args[2]) != null) {
+                    addPerkPoints(sender, args[1], parsePoints(args[2]));
                 } else if (args.length > 3) {
                     sender.sendMessage(BGSColor.PREFIX_PERKS + "Too many arguments");
+                } else {
+                    sender.sendMessage(BGSColor.PREFIX_PERKS + "Points must be a whole number. Usage: /perks addpoints <player> <points>");
                 }
                 return true;
             case "addcard":
                 if (args.length == 1) {
                     printPerks(sender);
                 } else if (args.length == 2) {
-                    addPerkCard(sender.getName(), args[1]);
+                    addPerkCard(sender, sender.getName(), args[1]);
                 } else if (args.length == 3) {
-                    addPerkCard(args[1], args[2]);
+                    addPerkCard(sender, args[1], args[2]);
                 } else {
                     sender.sendMessage(BGSColor.PREFIX_PERKS + "Too many arguments");
                 }
@@ -103,12 +112,25 @@ public class PerksCommand implements CommandExecutor {
         }
     }
 
-    private static boolean isNumeric(String str) {
+    /**
+     * Parse a whole number of points, or {@code null} if it isn't one (e.g. "1.5" or out of int range).
+     */
+    private static Integer parsePoints(String str) {
         try {
-            Double.parseDouble(str);
-            return true;
-        } catch(NumberFormatException e){
-            return false;
+            return Integer.parseInt(str);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Look up a perk by id, ignoring case, or {@code null} if there is none.
+     */
+    private static PerkType parsePerk(String name) {
+        try {
+            return PerkType.valueOf(name.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return null;
         }
     }
 
@@ -121,20 +143,18 @@ public class PerksCommand implements CommandExecutor {
         sender.sendMessage(rv.toString());
     }
 
-    private void addPerkCard(String playerName, String perkName) {
+    private void addPerkCard(CommandSender sender, String playerName, String perkName) {
         // Get player
         Player player = Bukkit.getPlayer(playerName);
         if (player == null) {
-            plugin.getLogger().info(BGSColor.PREFIX_PERKS + "Player " + playerName + " from add perk card could not be found.");
+            sender.sendMessage("§6§lPERKS §8» §cPlayer not found: " + playerName);
             return;
         }
 
         // Get perk from command arguments
-        PerkType perkType;
-        try {
-            perkType = PerkType.valueOf(perkName);
-        } catch (Exception e) {
-            player.sendMessage(BGSColor.PREFIX_PERKS + "Invalid perk type: " + perkName);
+        PerkType perkType = parsePerk(perkName);
+        if (perkType == null) {
+            sender.sendMessage(BGSColor.PREFIX_PERKS + "Invalid perk type: " + perkName);
             return;
         }
 
@@ -143,11 +163,11 @@ public class PerksCommand implements CommandExecutor {
         player.sendMessage("§6§lPERKS §8» §7You received a " + ChatColor.GOLD + perkType.getDisplayName() + ChatColor.GRAY + " perk card!");
     }
 
-    private void addPerkPoints(String playerName, int points) {
+    private void addPerkPoints(CommandSender sender, String playerName, int points) {
         // Get player
         Player player = Bukkit.getPlayer(playerName);
         if (player == null) {
-            plugin.getLogger().info(BGSColor.PREFIX_PERKS + "Player " + playerName + " from add perk points could not be found.");
+            sender.sendMessage("§6§lPERKS §8» §cPlayer not found: " + playerName);
             return;
         }
 
@@ -158,10 +178,8 @@ public class PerksCommand implements CommandExecutor {
 
     private void addPerk(Player player, String perkName) {
         // Get perk from command arguments
-        PerkType perk;
-        try {
-            perk = PerkType.valueOf(perkName);
-        } catch (Exception e) {
+        PerkType perk = parsePerk(perkName);
+        if (perk == null) {
             player.sendMessage(BGSColor.PREFIX_PERKS + "Invalid perk type: " + perkName);
             return;
         }
@@ -169,14 +187,13 @@ public class PerksCommand implements CommandExecutor {
         // Get player's profile
         PerkProfile profile = perkManager.getProfile(player.getUniqueId());
 
-        // Add perk to player's owned perks list
-        if (profile.addOwnedPerk(perk)) {
-            player.sendMessage(BGSColor.PREFIX_PERKS + "Added perk: " + perk.getDisplayName());
-        } else {
-            // Auto-scrap if at max quantity
-            int points = profile.scrapPerk(perk);
-            profile.addOwnedPerk(perk);
+        // Add perk to player's owned perks list, auto-scrapping the new copy if at max quantity
+        boolean atMax = profile.getOwnedQuantity(perk) >= 3;
+        int points = profile.grantPerk(perk);
+        if (atMax) {
             player.sendMessage(BGSColor.PREFIX_PERKS + "You already had 3 of this perk. Auto-scrapped one for " + points + " points.");
+        } else {
+            player.sendMessage(BGSColor.PREFIX_PERKS + "Added perk: " + perk.getDisplayName());
         }
     }
 
@@ -187,14 +204,15 @@ public class PerksCommand implements CommandExecutor {
             return;
         }
 
-        try {
-            PerkType.valueOf(perkType);
-        } catch (Exception e) {
+        if (parsePerk(perkType) == null) {
             sender.sendMessage("§6§lPERKS §8» §cInvalid perk type: " + perkType);
             return;
         }
 
         addPerk(player, perkType);
+        if (sender != player) {
+            sender.sendMessage("§6§lPERKS §8» §aGave " + perkType.toUpperCase(Locale.ROOT) + " to " + player.getName());
+        }
     }
 
     private void removePerk(CommandSender sender, String playerName, String perkType) {
@@ -206,10 +224,8 @@ public class PerksCommand implements CommandExecutor {
         }
 
         // Get perk from command arguments
-        PerkType perk;
-        try {
-            perk = PerkType.valueOf(perkType);
-        } catch (Exception e) {
+        PerkType perk = parsePerk(perkType);
+        if (perk == null) {
             sender.sendMessage("§6§lPERKS §8» §cInvalid perk type: " + perkType);
             return;
         }
@@ -227,17 +243,16 @@ public class PerksCommand implements CommandExecutor {
 
     private void reload(CommandSender sender) {
         // Save all current data
-//        PerkManager.getInstance().saveAllPerks();
+        perkManager.saveAllPerks();
         sender.sendMessage("§6§lPERKS §8» §aAll perk data saved!");
 
+        // Rebuild perk items (e.g. after an Oraxen change). config.yml needs a restart.
         perkRegistry.reload();
-
-        // Note: Full reload would require plugin reload
-//        sender.sendMessage(BGSColor.PREFIX_PERKS + "Note: Config reload requires plugin restart");
+        sender.sendMessage("§6§lPERKS §8» §aPerk items reloaded. config.yml changes need a restart.");
     }
 
     private void saveAll(CommandSender sender) {
-//        PerkManager.getInstance().saveAllPerks();
+        perkManager.saveAllPerks();
         sender.sendMessage("§6§lPERKS §8» §aAll perk data saved!");
     }
 

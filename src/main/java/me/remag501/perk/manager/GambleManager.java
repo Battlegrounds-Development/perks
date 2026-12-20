@@ -41,15 +41,21 @@ public class GambleManager {
 
         int finalRarity = Math.min(rarity, 3);
         List<PerkType> possible = perkRegistry.getPerksByRarity(finalRarity);
+        if (possible.isEmpty()) {
+            // Nothing to roll at this rarity: give the points back rather than throwing
+            perkProfile.addPerkPoints(cost);
+            player.sendMessage("§cThere are no perks of that rarity to roll right now.");
+            return;
+        }
         PerkType rolledType = possible.get((int) (Math.random() * possible.size()));
 
         // Process Result
-        if (perkProfile.addOwnedPerk(rolledType)) {
-            player.sendMessage("§6§lPERKS §8» §7You obtained: " + ChatColor.GOLD + rolledType.getDisplayName());
-        } else {
-            int points = perkProfile.scrapPerk(rolledType);
-            perkProfile.addOwnedPerk(rolledType);
+        boolean atMax = perkProfile.getOwnedQuantity(rolledType) >= 3;
+        int points = perkProfile.grantPerk(rolledType);
+        if (atMax) {
             player.sendMessage("§6§lPERKS §8» §7You already had 3 of this perk. Auto-scrapped one for " + points + " points.");
+        } else {
+            player.sendMessage("§6§lPERKS §8» §7You obtained: " + ChatColor.GOLD + rolledType.getDisplayName());
         }
 
         triggerTotemAnimation(player, rolledType);
@@ -70,7 +76,11 @@ public class GambleManager {
         player.playSound(player.getLocation(), Sound.ITEM_TOTEM_USE, 1.0f, 1.0f);
         player.getInventory().setItem(slot, cache);
 
-        // Reopen Menu
-        Bukkit.getScheduler().runTaskLater(plugin, () -> gambleMenu.open(player), 45L);
+        // Reopen Menu (unless they logged out during the animation)
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (player.isOnline()) {
+                gambleMenu.open(player);
+            }
+        }, 45L);
     }
 }
